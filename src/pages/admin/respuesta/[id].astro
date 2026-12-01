@@ -1,0 +1,90 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import { one, query } from '../../../lib/db';
+import { getSurvey, labelFor, mood, type Question } from '../../../lib/surveys';
+import { chartColor, faceSVG, starsHTML } from '../../../lib/faces';
+
+const id = Number(Astro.params.id);
+const user = Astro.locals.user!;
+const r = await one<any>(
+  `SELECT r.*, u.name reviewer_name, u.email reviewer_email FROM responses r LEFT JOIN users u ON u.id = r.reviewed_by WHERE r.id = ?`, [id]);
+if (!r) return Astro.redirect('/admin');
+const survey = getSurvey(r.survey_slug)!;
+const ans = await query<{ question_id: string; value_num: number | null; value_text: string | null }>(
+  'SELECT question_id, value_num, value_text FROM answers WHERE response_id = ? ORDER BY id', [id]);
+const size = survey.scale.length;
+const byQ = (qid: string) => ans.filter((a) => a.question_id === qid);
+const ok = Astro.url.searchParams.get('ok');
+
+type Row = { q: Question; follow: boolean; values: typeof ans };
+const rows: Row[] = [];
+const walk = (qs: Question[], follow: boolean) =>
+  qs.forEach((q) => {
+    const v = byQ(q.id);
+    if (!v.length) return;
+    rows.push({ q, follow, values: v });
+    if (q.followUps) walk(q.followUps.questions, true);
+  });
+walk(survey.questions, false);
+const flagged = (q: Question, v: number | null) =>
+  v != null && q.type === 'scale' && ((q.followUps?.when.includes(v) ?? false) || (q.alertOn?.includes(v) ?? false));
+---
+<Admin title={`Respuesta de ${r.student_name}`} active={survey.slug}>
+  <div class="head">
+    <div>
+      <p><a href={`/admin/encuesta/${survey.slug}`}>← {survey.shortTitle}</a></p>
+      <h1>{r.student_name}</h1>
+      <p>{survey.courseLabel} {r.course} · {survey.shortTitle} · {r.created_at.slice(0, 16)}</p>
+    </div>
+    <div>
+      {r.has_alert ? (r.reviewed ? <span class="badge ok">✓ Alerta revisada</span> : <span class="badge alert">⚑ Alerta sin revisar</span>) : <span class="badge">Sin alerta</span>}
+    </div>
+  </div>
+  {ok && <div class="flash">Cambios guardados.</div>}
+
+  <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:start">
+    <div class="panel">
+      <h2>Respuestas</h2>
+      {rows.map(({ q, follow, values }) => (
+        <div class:list={['answer', { follow, flag: flagged(q, values[0].value_num) }]}>
+          {q.type === 'scale' && !follow && (
+            survey.icons === 'faces' ? <div class="f" set:html={faceSVG(mood(survey, q, values[0].value_num!), size)} />
+            : survey.icons === 'stars' ? <div class="f" set:html={starsHTML(survey.scale.find((o) => o.value === values[0].value_num)?.stars ?? 0, 4)} />
+            : <div class="f"><i style={`display:block;width:10px;height:40px;border-radius:3px;background:${chartColor(mood(survey, q, values[0].value_num!), size)}`}></i></div>
+          )}
+          {!(q.type === 'scale' && !follow) && !follow && <div />}
+          <div>
+            <div class="qq">{q.number}. {q.text}</div>
+            <div class="aa">
+              {q.type === 'scale' && labelFor(survey, q, values[0].value_num!)}
+              {q.type === 'multi' && values.map((v) => labelFor(survey, q, v.value_num!)).join(' · ')}
+              {(q.type === 'text' || q.type === 'textarea') && values[0].value_text}
+              {q.type === 'names3' && values.map((v) => v.value_text).join(' · ')}
+              {flagged(q, values[0].value_num) && ' ⚑'}
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+
+    <div class="panel">
+      <h2>Seguimiento de Psicología</h2>
+      <p class="sub">{r.reviewed ? `Revisado por ${r.reviewer_name || r.reviewer_email || '—'} el ${String(r.reviewed_at).slice(0, 16)}` : 'Aún no se ha revisado.'}</p>
+      <form method="post" action="/api/admin/revisar" style="display:flex;flex-direction:column;gap:12px">
+        <input type="hidden" name="id" value={r.id} />
+        <label style="font-weight:800">Notas internas
+          <textarea name="notes" rows="7" style="width:100%;margin-top:6px" placeholder="Acciones tomadas, citación, remisión…">{r.notes ?? ''}</textarea>
+        </label>
+        <label class="toggle"><input type="checkbox" name="reviewed" checked={!!r.reviewed} /> Marcar como revisado</label>
+        <button class="btn primary">Guardar</button>
+      </form>
+      {user.role === 'admin' && (
+        <form method="post" action="/api/admin/eliminar" style="margin-top:24px;border-top:1px solid var(--line);padding-top:16px"
+              onsubmit="return confirm('¿Eliminar definitivamente esta respuesta? No se puede deshacer.')">
+          <input type="hidden" name="id" value={r.id} />
+          <button class="btn danger sm">Eliminar esta respuesta</button>
+        </form>
+      )}
+    </div>
+  </div>
+</Admin>

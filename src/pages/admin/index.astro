@@ -1,0 +1,90 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { SURVEYS } from '../../lib/surveys';
+import { surveyStats } from '../../lib/stats';
+import { query } from '../../lib/db';
+import { faceSVG } from '../../lib/faces';
+
+const user = Astro.locals.user!;
+const stats = await Promise.all(SURVEYS.map((s) => surveyStats(s.slug)));
+const settings = await query<{ slug: string; is_open: number }>('SELECT slug, is_open FROM survey_settings');
+const isOpen = (slug: string) => (settings.find((s) => s.slug === slug)?.is_open ?? 1) === 1;
+const recent = await query<{ id: number; survey_slug: string; student_name: string; course: string; created_at: string }>(
+  `SELECT id, survey_slug, student_name, course, created_at FROM responses WHERE has_alert = 1 AND reviewed = 0 ORDER BY created_at DESC LIMIT 8`,
+);
+const [today] = await query<{ n: number }>('SELECT COUNT(*) n FROM responses WHERE DATE(created_at) = CURDATE()');
+const openCount = SURVEYS.filter((s) => isOpen(s.slug)).length;
+const total = stats.reduce((s, x) => s + x.totals.total, 0);
+const pending = stats.reduce((s, x) => s + x.totals.pending, 0);
+const favClass = (v: number | null) => (v == null ? '' : v >= 50 ? 'good' : 'bad');
+const favColor = (v: number | null) => (v == null ? '#C5CDD8' : v >= 50 ? '#233E6C' : '#CB211A');
+const moodFromFav = (v: number | null, size: number) => (v == null ? Math.ceil(size / 2) : Math.max(1, Math.min(size, Math.round((v / 100) * (size - 1)) + 1)));
+const titleOf = (slug: string) => SURVEYS.find((s) => s.slug === slug)?.shortTitle ?? slug;
+---
+<Admin title="Resumen" active="inicio">
+  <div class="head">
+    <div>
+      <span class="eyebrow">Panel de Ambiente Escolar</span>
+      <h1>Hola, {(user.name || user.email.split('@')[0]).split(' ')[0]}</h1>
+      <p>Resumen general de las encuestas de ambiente escolar 2026.</p>
+    </div>
+  </div>
+
+  <div class="grid g4" style="margin-bottom:18px">
+    <div class="panel stat"><span class="k">Encuestas respondidas</span><span class="v">{total}</span><span class="d">en los 3 niveles</span></div>
+    <div class="panel stat"><span class="k">Alertas sin revisar</span><span class:list={['v', pending ? 'bad' : 'good']}>{pending}</span><span class="d"><a href="/admin/alertas">Ver alertas →</a></span></div>
+    <div class="panel stat"><span class="k">Respondidas hoy</span><span class="v">{Number(today?.n ?? 0)}</span><span class="d">desde las 00:00</span></div>
+    <div class="panel stat"><span class="k">Encuestas abiertas</span><span class="v">{openCount} / {SURVEYS.length}</span><span class="d">los estudiantes pueden responder</span></div>
+  </div>
+
+  <div class="grid g3" style="margin-bottom:18px">
+    {stats.map((st) => {
+      return (
+        <div class="panel">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+            <div>
+              <h2>{st.survey.shortTitle}</h2>
+              <p class="sub">{st.survey.audience}</p>
+            </div>
+
+          </div>
+          <div class="meter" title="Índice favorable"><i style={`width:${st.overallFav ?? 0}%;background:${favColor(st.overallFav)}`}></i></div>
+          <div class="grid" style="grid-template-columns:1fr 1fr 1fr;gap:10px;margin:6px 0 16px">
+            <div class="stat"><span class="k">Respuestas</span><span class="v" style="font-size:1.8rem">{st.totals.total}</span></div>
+            <div class="stat"><span class="k">Favorable</span><span class:list={['v', favClass(st.overallFav)]} style="font-size:1.8rem">{st.overallFav == null ? '—' : `${Math.round(st.overallFav)}%`}</span></div>
+            <div class="stat"><span class="k">Alertas</span><span class:list={['v', st.totals.pending ? 'bad' : '']} style="font-size:1.8rem">{st.totals.pending}</span></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <a class="btn primary sm" href={`/admin/encuesta/${st.survey.slug}`}>Ver estadísticas</a>
+            {user.role === 'admin' ? (
+              <form method="post" action="/api/admin/encuestas" class="toggle-form">
+                <input type="hidden" name="slug" value={st.survey.slug} />
+                <label class="toggle"><input type="checkbox" name="open" checked={isOpen(st.survey.slug)} onchange="this.form.submit()" /> {isOpen(st.survey.slug) ? 'Abierta' : 'Cerrada'}</label>
+              </form>
+            ) : (
+              <span class:list={['badge', isOpen(st.survey.slug) ? 'ok' : '']}>{isOpen(st.survey.slug) ? 'Abierta' : 'Cerrada'}</span>
+            )}
+          </div>
+        </div>
+      );
+    })}
+  </div>
+
+  <div class="panel">
+    <h2>Alertas recientes sin revisar</h2>
+    <p class="sub">Estudiantes que activaron preguntas de seguimiento o reportaron no sentirse seguros.</p>
+    {recent.length ? (
+      <table class="list">
+        <thead><tr><th>Estudiante</th><th>Encuesta</th><th>Curso</th><th>Fecha</th><th></th></tr></thead>
+        <tbody>
+          {recent.map((r) => (
+            <tr><td><strong>{r.student_name}</strong></td><td>{titleOf(r.survey_slug)}</td><td>{r.course}</td><td>{r.created_at.slice(0, 16)}</td>
+              <td><a class="btn sm" href={`/admin/respuesta/${r.id}`}>Revisar</a></td></tr>
+          ))}
+        </tbody>
+      </table>
+    ) : (
+      <div class="empty-state">No hay alertas pendientes.</div>
+    )}
+  </div>
+</Admin>

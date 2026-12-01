@@ -1,0 +1,239 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import { getSurvey, mood } from '../../../lib/surveys';
+import { surveyStats } from '../../../lib/stats';
+import { chartColor, faceSVG } from '../../../lib/faces';
+import { query } from '../../../lib/db';
+import { whereFor } from '../../../lib/stats';
+
+const survey = getSurvey(Astro.params.slug ?? '');
+if (!survey) return Astro.redirect('/admin');
+const sp = Astro.url.searchParams;
+const filters = { course: sp.get('curso') || '', from: sp.get('desde') || '', to: sp.get('hasta') || '' };
+if (filters.course && !survey.courses.includes(filters.course)) filters.course = '';
+const st = await surveyStats(survey.slug, filters);
+const size = survey.scale.length;
+
+const W = whereFor(survey.slug, filters);
+const list = await query<{ id: number; student_name: string; course: string; has_alert: number; reviewed: number; created_at: string }>(
+  `SELECT id, student_name, course, has_alert, reviewed, created_at FROM responses r WHERE ${W.sql} ORDER BY created_at DESC LIMIT 500`, W.params);
+
+const pct = (v: number) => `${Math.round(v)}%`;
+const favClass = (v: number | null) => (v == null ? '' : v >= 50 ? 'good' : 'bad');
+
+// Color de celda del mapa de calor (divergente: rojo – gris – verde)
+function heat(v: number) {
+  const lerp = (a: number[], b: number[], t: number) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
+  const red = [203, 33, 26], white = [244, 246, 249], navy = [35, 62, 108];
+  const c = v < 50 ? lerp(red, white, v / 50) : lerp(white, navy, (v - 50) / 50);
+  const dark = v < 25 || v > 75;
+  return `background:rgb(${c.join(',')});color:${dark ? '#fff' : '#1e2433'}`;
+}
+// leyenda ordenada de la carita más feliz a la más triste
+// leyenda en términos de bienestar (no de la opción literal)
+const legendMoods = Array.from({ length: size }, (_, i) => size - i);
+const moodLabel = (m: number) => survey.scale.find((o) => o.value === m)?.label;
+const qs = new URLSearchParams({ slug: survey.slug, ...(filters.course && { curso: filters.course }), ...(filters.from && { desde: filters.from }), ...(filters.to && { hasta: filters.to }) });
+const chartData = {
+  days: st.perDay.map((d) => d.d),
+  perDay: st.perDay.map((d) => d.n),
+  courses: st.courses.map((c) => c.course),
+  courseFav: st.courses.map((c) => (c.favorablePct == null ? null : Math.round(c.favorablePct))),
+  courseN: st.courses.map((c) => c.responses),
+};
+---
+<Admin title={survey.shortTitle} active={survey.slug}>
+  <div class="head">
+    <div>
+      <h1>{survey.title.replace('Encuesta de Ambiente Escolar · ', 'Encuesta · ')}</h1>
+      <p>{survey.audience}{st.totals.last && ` · última respuesta ${st.totals.last.slice(0, 16)}`}</p>
+    </div>
+    <div class="no-print" style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn" href={`/api/admin/export?${qs}`}>⬇ Descargar Excel (CSV)</a>
+      <button class="btn" onclick="window.print()">🖨 Imprimir</button>
+      <a class="btn" href={`/encuesta/${survey.slug}`} target="_blank">Ver encuesta ↗</a>
+    </div>
+  </div>
+
+  <form class="filters" method="get">
+    <label>{survey.courseLabel}
+      <select name="curso"><option value="">Todos</option>{survey.courses.map((c) => <option selected={c === filters.course}>{c}</option>)}</select>
+    </label>
+    <label>Desde <input type="date" name="desde" value={filters.from} /></label>
+    <label>Hasta <input type="date" name="hasta" value={filters.to} /></label>
+    <button class="btn primary">Aplicar</button>
+    {(filters.course || filters.from || filters.to) && <a class="btn" href={`/admin/encuesta/${survey.slug}`}>Quitar filtros</a>}
+  </form>
+
+  <div class="grid g4" style="margin-bottom:18px">
+    <div class="panel stat"><span class="k">Respuestas</span><span class="v">{st.totals.total}</span><span class="d">{filters.course ? `${survey.courseLabel} ${filters.course}` : 'todos los cursos'}</span></div>
+    <div class="panel stat"><span class="k">Índice favorable</span><span class:list={['v', favClass(st.overallFav)]}>{st.overallFav == null ? '—' : pct(st.overallFav)}</span><span class="d">promedio de respuestas positivas</span></div>
+    <div class="panel stat"><span class="k">Con alerta</span><span class:list={['v', st.totals.alerts ? 'warn' : '']}>{st.totals.alerts}</span><span class="d">{st.totals.total ? pct((st.totals.alerts / st.totals.total) * 100) : '0%'} de los estudiantes</span></div>
+    <div class="panel stat"><span class="k">Alertas sin revisar</span><span class:list={['v', st.totals.pending ? 'bad' : 'good']}>{st.totals.pending}</span><span class="d"><a href={`/admin/alertas?encuesta=${survey.slug}`}>Revisar →</a></span></div>
+  </div>
+
+  {st.totals.total === 0 ? (
+    <div class="panel empty-state">Todavía no hay respuestas con estos filtros.</div>
+  ) : (
+    <>
+      <div class="panel" style="margin-bottom:18px">
+        <h2>Respuestas por pregunta</h2>
+        <p class="sub">Cada barra suma 100 %. “Favorable” = respuestas positivas para el bienestar (en las preguntas marcadas “acuerdo = negativo”, estar de acuerdo es malo para el bienestar, así que el desacuerdo cuenta como favorable).</p>
+        <div class="legend">
+          {legendMoods.map((m) => (
+            <span><i style={`background:${chartColor(m, size)}`}></i>{size === 3 ? ['', 'Desfavorable', 'Intermedio', 'Favorable'][m] : ['', 'Muy desfavorable', 'Desfavorable', 'Favorable', 'Muy favorable'][m]}</span>
+          ))}
+        </div>
+        <div class="likert">
+          {st.scale.map((s) => (
+            <div class="lk-row">
+              <div class="lk-q"><span class="num">{s.q.number}.</span>{s.q.text}{s.q.negative && <span class="neg" title="En esta pregunta estar de acuerdo es negativo para el bienestar; por eso las respuestas de desacuerdo cuentan como favorables.">acuerdo = negativo</span>}</div>
+              <div class="lk-bar" role="img" aria-label={`${s.q.text}: ${legendMoods.map((m) => survey.scale.map((o) => o.value).find((v) => mood(survey, s.q, v) === m)).map((v) => `${moodLabel(v!)} ${s.counts[v!]}`).join(', ')}`}>
+                {legendMoods.map((m) => {
+                  const v = survey.scale.find((o) => mood(survey, s.q, o.value) === m)!.value;
+                  const c = s.counts[v] ?? 0;
+                  const p = s.n ? (c / s.n) * 100 : 0;
+                  return p > 0 && (
+                    <div class:list={['lk-seg', { light: m > 1 && m < size }]} style={`flex:${p};background:${chartColor(m, size)}`}>
+                      {p >= 9 ? pct(p) : ''}
+                      <span class="tip">{moodLabel(v)}: {c} ({pct(p)})</span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div class="lk-fav"><span class:list={['v', favClass(s.favorablePct)]}>{pct(s.favorablePct)}</span><small>favorable · n={s.n}</small></div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div class="grid g2" style="margin-bottom:18px">
+        <div class="panel">
+          <h2>Índice favorable por {survey.courseLabel.toLowerCase()}</h2>
+          <p class="sub">Promedio de respuestas positivas en todas las preguntas.</p>
+          <canvas id="chCourses" height="220" aria-label="Gráfico de índice favorable por curso" role="img"></canvas>
+        </div>
+        <div class="panel">
+          <h2>Respuestas por día</h2>
+          <p class="sub">Cuántos estudiantes respondieron cada día.</p>
+          <canvas id="chDays" height="220" aria-label="Gráfico de respuestas por día" role="img"></canvas>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-bottom:18px">
+        <h2>Mapa de calor: pregunta × {survey.courseLabel.toLowerCase()}</h2>
+        <p class="sub">% favorable. Rojo = zona de atención, azul = bienestar.</p>
+        <div class="tablewrap">
+          <table class="heat">
+            <thead><tr><th class="q">Pregunta</th>{survey.courses.map((c) => <th>{c}</th>)}</tr></thead>
+            <tbody>
+              {st.scale.map((s) => (
+                <tr>
+                  <th class="q">{s.q.number}. {s.q.text.length > 60 ? s.q.text.slice(0, 58) + '…' : s.q.text}</th>
+                  {survey.courses.map((c) => {
+                    const v = s.byCourse[c];
+                    return v ? <td style={heat(v.favorablePct)} title={`${c}: ${pct(v.favorablePct)} favorable (n=${v.n})`}>{pct(v.favorablePct)}</td> : <td class="empty">—</td>;
+                  })}
+                </tr>
+              ))}
+              <tr><th class="q">Estudiantes</th>{st.courses.map((c) => <td class="empty" style="color:#1e2433">{c.responses}</td>)}</tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid g2" style="margin-bottom:18px">
+        {st.trustQ && (
+          <div class="panel">
+            <h2>Adultos de confianza más mencionados</h2>
+            <p class="sub">Agrupados por nombre escrito (sin tildes ni mayúsculas).</p>
+            {st.ranking.length ? (
+              <ol class="rank">
+                {st.ranking.map((r) => (
+                  <li><span>{r.label}</span><span>{r.n}</span><span class="b"><i style={`width:${(r.n / st.ranking[0].n) * 100}%`}></i></span></li>
+                ))}
+              </ol>
+            ) : <p class="sub">Sin datos.</p>}
+          </div>
+        )}
+        {st.multi.map((m) => {
+          const max = Math.max(1, ...m.counts.map((c) => c.n));
+          return (
+            <div class="panel">
+              <h2>{m.q.number}. Razones para cambiarse de colegio</h2>
+              <p class="sub">Solo responden quienes dijeron que están pensando cambiarse.</p>
+              <ol class="rank">
+                {m.counts.map((c) => <li><span>{c.label}</span><span>{c.n}</span><span class="b"><i style={`width:${(c.n / max) * 100}%`}></i></span></li>)}
+              </ol>
+            </div>
+          );
+        })}
+      </div>
+
+      <div class="panel" style="margin-bottom:18px">
+        <h2>Respuestas abiertas</h2>
+        <p class="sub">Lo que escribieron los estudiantes. Haz clic en el nombre para ver la encuesta completa.</p>
+        {st.texts.map((t) => (
+          <details class="txt">
+            <summary><span>{t.q.number}. {t.q.text}</span><span class="badge">{t.items.length}</span></summary>
+            <ul>
+              {t.items.length ? t.items.map((i) => (
+                <li><div>{i.value_text}</div><div class="who"><a href={`/admin/respuesta/${i.response_id}`}>{i.student_name}</a> · {i.course} · {i.created_at.slice(0, 10)}</div></li>
+              )) : <li class="who">Sin respuestas.</li>}
+            </ul>
+          </details>
+        ))}
+      </div>
+
+      <div class="panel">
+        <h2>Estudiantes que respondieron</h2>
+        <p class="sub">{list.length} {list.length === 500 ? '(mostrando las 500 más recientes)' : ''}</p>
+        <div class="tablewrap">
+          <table class="list">
+            <thead><tr><th>Estudiante</th><th>{survey.courseLabel}</th><th>Fecha</th><th>Estado</th><th></th></tr></thead>
+            <tbody>
+              {list.map((r) => (
+                <tr>
+                  <td><strong>{r.student_name}</strong></td><td>{r.course}</td><td>{r.created_at.slice(0, 16)}</td>
+                  <td>{r.has_alert ? (r.reviewed ? <span class="badge ok">✓ Alerta revisada</span> : <span class="badge alert">⚑ Alerta</span>) : <span class="badge">Sin alerta</span>}</td>
+                  <td><a class="btn sm" href={`/admin/respuesta/${r.id}`}>Ver</a></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <script type="application/json" id="chart-data" set:html={JSON.stringify(chartData)} />
+    </>
+  )}
+  <script>
+    import { Chart, BarController, BarElement, LineController, LineElement, PointElement, CategoryScale, LinearScale, Tooltip, Filler } from 'chart.js';
+    Chart.register(BarController, BarElement, LineController, LineElement, PointElement, CategoryScale, LinearScale, Tooltip, Filler);
+    const el = document.getElementById('chart-data');
+    if (el) {
+      const d = JSON.parse(el.textContent || '{}');
+      Chart.defaults.font.family = '"Open Sans", system-ui, sans-serif';
+      Chart.defaults.color = '#5b6275';
+      const grid = { color: '#eceef4' };
+      const accent = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#5E60CE';
+      const colorFor = (v: number | null) => (v == null ? '#C5CDD8' : v >= 70 ? '#233E6C' : v >= 50 ? '#8DAEDD' : '#CB211A');
+      new Chart(document.getElementById('chCourses') as HTMLCanvasElement, {
+        type: 'bar',
+        data: { labels: d.courses, datasets: [{ data: d.courseFav, backgroundColor: d.courseFav.map(colorFor), borderRadius: 4, maxBarThickness: 36 }] },
+        options: {
+          scales: { y: { min: 0, max: 100, grid, ticks: { callback: (v) => v + '%' } }, x: { grid: { display: false } } },
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.parsed.y ?? '—'}% favorable · ${d.courseN[c.dataIndex]} estudiantes` } } },
+        },
+      });
+      new Chart(document.getElementById('chDays') as HTMLCanvasElement, {
+        type: 'line',
+        data: { labels: d.days, datasets: [{ data: d.perDay, borderColor: accent, backgroundColor: accent + '1a', fill: true, tension: 0.3, borderWidth: 2, pointRadius: 4, pointHoverRadius: 6 }] },
+        options: {
+          interaction: { mode: 'index', intersect: false },
+          scales: { y: { beginAtZero: true, grid, ticks: { precision: 0 } }, x: { grid: { display: false } } },
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.parsed.y} respuestas` } } },
+        },
+      });
+    }
+  </script>
+</Admin>

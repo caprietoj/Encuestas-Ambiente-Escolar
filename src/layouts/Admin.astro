@@ -1,0 +1,53 @@
+---
+import '../styles/admin.css';
+import { env } from '../lib/env';
+import { SURVEYS } from '../lib/surveys';
+import { faceSVG } from '../lib/faces';
+import { BRAND, tint } from '../lib/brand';
+interface Props { title: string; active?: string }
+const { title, active = '' } = Astro.props;
+const user = Astro.locals.user!;
+const roleLabel = user.role === 'admin' ? 'Administrador' : 'Psicología';
+const link = (href: string, key: string, label: string, icon: string) => ({ href, key, label, icon });
+const links = [
+  link('/admin', 'inicio', 'Resumen', '◎'),
+  ...SURVEYS.map((s) => link(`/admin/encuesta/${s.slug}`, s.slug, s.shortTitle, '▤')),
+  link('/admin/alertas', 'alertas', 'Alertas', '⚑'),
+  ...(user.role === 'admin' ? [link('/admin/usuarios', 'usuarios', 'Usuarios y accesos', '⚙')] : []),
+];
+---
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{title} · Panel · {env.SCHOOL_NAME}</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@600;700&family=Open+Sans:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body style={`--accent:${BRAND.primary};--accent-2:${BRAND.secondary};--side:${BRAND.primary};--accent-soft:${tint(BRAND.primary, 0.88)};--bad:${BRAND.accent}`}>
+    <aside class="side">
+      <a class="brand" href="/admin">
+        {BRAND.logo ? <span class="logo-chip"><img src={BRAND.logo} alt={env.SCHOOL_NAME} /></span> : <span class="logo" set:html={faceSVG(4, 4)} />}
+        <span><strong>Ambiente Escolar</strong><small>{BRAND.logo ? 'Panel 2026' : `${env.SCHOOL_NAME} · 2026`}</small></span>
+      </a>
+      <nav>
+        {links.map((l) => (
+          <a href={l.href} class:list={[{ on: active === l.key }]}><span class="ico">{l.icon}</span>{l.label}</a>
+        ))}
+        <a href="/" target="_blank" rel="noopener"><span class="ico">↗</span>Ver encuestas</a>
+      </nav>
+      <div class="me">
+        {user.picture ? <img src={user.picture} alt="" referrerpolicy="no-referrer" /> : <span class="avatar">{(user.name || user.email)[0].toUpperCase()}</span>}
+        <div><strong>{user.name || user.email}</strong><small>{roleLabel}</small></div>
+        <form method="post" action="/auth/logout"><button class="link" title="Cerrar sesión">Salir</button></form>
+      </div>
+    </aside>
+    <main class="main">
+      <slot />
+    </main>
+  </body>
+</html>

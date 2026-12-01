@@ -1,0 +1,89 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { query } from '../../lib/db';
+import { env } from '../../lib/env';
+import { googleConfigured, redirectUri } from '../../lib/auth';
+
+const me = Astro.locals.user!;
+const users = await query<any>('SELECT id, email, name, role, active, last_login, created_at FROM users ORDER BY role, email');
+const msg = Astro.url.searchParams.get('msg');
+const err = Astro.url.searchParams.get('err');
+const msgs: Record<string, string> = { agregado: 'Usuario agregado. Ya puede ingresar con su cuenta de Google.', actualizado: 'Usuario actualizado.', eliminado: 'Usuario eliminado.' };
+const errs: Record<string, string> = { correo: 'Escribe un correo válido.', dominio: `El correo debe ser @${env.ALLOWED_DOMAIN}.`, propio: 'No puedes quitarte tu propio acceso de administrador.', env: 'Este administrador está definido en ADMIN_EMAILS del archivo .env; edítalo allí.' };
+---
+<Admin title="Usuarios y accesos" active="usuarios">
+  <div class="head">
+    <div>
+      <h1>Usuarios y accesos</h1>
+      <p>Las personas de esta lista pueden entrar al panel con su cuenta de Google.</p>
+    </div>
+  </div>
+  {msg && <div class="flash">{msgs[msg]}</div>}
+  {err && <div class="flash err">{errs[err]}</div>}
+
+  <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:start">
+    <div class="panel">
+      <h2>Personas con acceso</h2>
+      <p class="sub"><strong>Psicología</strong>: ve estadísticas, respuestas y alertas, y registra seguimientos. <strong>Administrador</strong>: además gestiona usuarios, abre/cierra encuestas y elimina respuestas.</p>
+      <div class="tablewrap">
+        <table class="list">
+          <thead><tr><th>Correo</th><th>Rol</th><th>Estado</th><th>Último ingreso</th><th></th></tr></thead>
+          <tbody>
+            {users.map((u) => {
+              const fromEnv = env.ADMIN_EMAILS.includes(u.email);
+              return (
+                <tr>
+                  <td><strong>{u.email}</strong>{u.name && <div style="color:var(--ink-2);font-size:.85rem">{u.name}</div>}</td>
+                  <td>
+                    <form method="post" action="/api/admin/usuarios" style="display:flex;gap:6px">
+                      <input type="hidden" name="action" value="update" /><input type="hidden" name="id" value={u.id} />
+                      <select name="role" onchange="this.form.submit()" disabled={fromEnv || u.id === me.id}>
+                        <option value="psicologia" selected={u.role === 'psicologia'}>Psicología</option>
+                        <option value="admin" selected={u.role === 'admin'}>Administrador</option>
+                      </select>
+                      <input type="hidden" name="active" value={u.active ? '1' : '0'} />
+                    </form>
+                  </td>
+                  <td>
+                    <form method="post" action="/api/admin/usuarios">
+                      <input type="hidden" name="action" value="update" /><input type="hidden" name="id" value={u.id} /><input type="hidden" name="role" value={u.role} />
+                      <label class="toggle"><input type="checkbox" name="active" value="1" checked={!!u.active} disabled={fromEnv || u.id === me.id} onchange="this.form.submit()" />{u.active ? 'Activo' : 'Inactivo'}</label>
+                    </form>
+                  </td>
+                  <td style="white-space:nowrap">{u.last_login ? String(u.last_login).slice(0, 16) : <span style="color:var(--ink-2)">Nunca</span>}</td>
+                  <td>
+                    {fromEnv ? <span class="badge admin">.env</span> : u.id !== me.id && (
+                      <form method="post" action="/api/admin/usuarios" onsubmit="return confirm('¿Quitar el acceso a este usuario?')">
+                        <input type="hidden" name="action" value="delete" /><input type="hidden" name="id" value={u.id} />
+                        <button class="btn sm danger">Quitar</button>
+                      </form>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:18px">
+      <div class="panel">
+        <h2>Agregar persona</h2>
+        <p class="sub">Escribe su correo de Google (Gmail o Google Workspace del colegio).</p>
+        <form method="post" action="/api/admin/usuarios" style="display:flex;flex-direction:column;gap:10px">
+          <input type="hidden" name="action" value="add" />
+          <input type="email" name="email" required placeholder="nombre@colegio.edu.co" />
+          <input type="text" name="name" placeholder="Nombre (opcional)" />
+          <select name="role"><option value="psicologia">Psicología</option><option value="admin">Administrador</option></select>
+          <button class="btn primary">Dar acceso</button>
+        </form>
+      </div>
+      <div class="panel" style="font-size:.9rem">
+        <h2 style="font-size:1.05rem">Configuración de Google</h2>
+        <p class="sub" style="margin:6px 0">Estado: {googleConfigured() ? <span class="badge ok">Configurado</span> : <span class="badge alert">Falta configurar</span>}</p>
+        <p class="sub" style="margin:0">URI de redirección autorizada:<br /><code style="word-break:break-all">{redirectUri()}</code></p>
+      </div>
+    </div>
+  </div>
+</Admin>

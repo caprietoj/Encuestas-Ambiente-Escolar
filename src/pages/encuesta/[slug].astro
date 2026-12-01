@@ -1,0 +1,34 @@
+---
+import Student from '../../layouts/Student.astro';
+import { getSurvey } from '../../lib/surveys';
+import { surveyIsOpen } from '../../lib/responses';
+
+const survey = getSurvey(Astro.params.slug ?? '');
+if (!survey) return Astro.redirect('/');
+let open = true;
+try { open = await surveyIsOpen(survey.slug); } catch (e) { console.error(e); }
+---
+<Student title={survey.title} theme={survey.theme} level={survey.slug}>
+  <main class="survey" id="survey">
+    <div class="topbar">
+      <span class="lvl-name">{survey.shortTitle}</span>
+      <div class="progress" role="progressbar" aria-label="Avance" aria-valuemin="0" aria-valuemax="100"><div class="bar"></div></div>
+      <span class="progress-text">0%</span>
+    </div>
+    <div class="stage" aria-live="polite">
+      {!open && (
+        <section class="step closed-box">
+          <h2>Esta encuesta está cerrada por ahora</h2>
+          <p>Consulta con tu director de grupo cuándo puedes responderla.</p>
+          <a class="btn primary" href="/">Volver al inicio</a>
+        </section>
+      )}
+    </div>
+  </main>
+  {open && <script type="application/json" id="survey-data" set:html={JSON.stringify(survey).replace(/</g, '\\u003c')} />}
+  <script>
+    import { startSurvey } from '../../scripts/survey';
+    const el = document.getElementById('survey-data');
+    if (el) startSurvey(JSON.parse(el.textContent || '{}'));
+  </script>
+</Student>

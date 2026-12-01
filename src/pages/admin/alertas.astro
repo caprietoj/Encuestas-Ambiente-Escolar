@@ -1,0 +1,76 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { query } from '../../lib/db';
+import { SURVEYS, getSurvey, flatQuestions, labelFor } from '../../lib/surveys';
+import { faceSVG } from '../../lib/faces';
+
+const sp = Astro.url.searchParams;
+const estado = sp.get('estado') === 'todas' ? 'todas' : 'pendientes';
+const slug = getSurvey(sp.get('encuesta') ?? '')?.slug ?? '';
+const where = ['r.has_alert = 1'];
+const params: any[] = [];
+if (estado === 'pendientes') where.push('r.reviewed = 0');
+if (slug) { where.push('r.survey_slug = ?'); params.push(slug); }
+const rows = await query<any>(
+  `SELECT r.id, r.survey_slug, r.student_name, r.course, r.reviewed, r.created_at, r.notes FROM responses r
+    WHERE ${where.join(' AND ')} ORDER BY r.reviewed ASC, r.created_at DESC LIMIT 500`, params);
+const ids = rows.map((r) => r.id);
+const flags = ids.length
+  ? await query<{ response_id: number; question_id: string; value_num: number }>(
+      'SELECT response_id, question_id, value_num FROM answers WHERE response_id IN (?) AND value_num IS NOT NULL', [ids])
+  : [];
+// motivos de la alerta por respuesta
+function reasons(r: any) {
+  const s = getSurvey(r.survey_slug)!;
+  return flatQuestions(s)
+    .filter((q) => q.type === 'scale')
+    .map((q) => {
+      const a = flags.find((f) => f.response_id === r.id && f.question_id === q.id);
+      if (!a) return null;
+      const hit = q.followUps?.when.includes(a.value_num) || q.alertOn?.includes(a.value_num);
+      return hit ? `${q.number}. ${q.text.replace(/\.$/, '')} → ${labelFor(s, q, a.value_num)}` : null;
+    })
+    .filter(Boolean) as string[];
+}
+---
+<Admin title="Alertas" active="alertas">
+  <div class="head">
+    <div>
+      <h1>Alertas</h1>
+      <p>Respuestas que activaron una pregunta de seguimiento o que indican que el estudiante no se siente seguro.</p>
+    </div>
+  </div>
+  <form class="filters" method="get">
+    <label>Estado
+      <select name="estado"><option value="pendientes" selected={estado === 'pendientes'}>Sin revisar</option><option value="todas" selected={estado === 'todas'}>Todas</option></select>
+    </label>
+    <label>Encuesta
+      <select name="encuesta"><option value="">Todas</option>{SURVEYS.map((s) => <option value={s.slug} selected={s.slug === slug}>{s.shortTitle}</option>)}</select>
+    </label>
+    <button class="btn primary">Filtrar</button>
+  </form>
+  <div class="panel">
+    {rows.length ? (
+      <div class="tablewrap">
+        <table class="list">
+          <thead><tr><th>Estudiante</th><th>Encuesta</th><th>Curso</th><th>Motivo</th><th>Fecha</th><th>Estado</th><th></th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr>
+                <td><strong>{r.student_name}</strong></td>
+                <td>{getSurvey(r.survey_slug)?.shortTitle}</td>
+                <td>{r.course}</td>
+                <td style="font-size:.85rem;max-width:380px">{reasons(r).map((x) => <div>⚑ {x}</div>)}</td>
+                <td style="white-space:nowrap">{r.created_at.slice(0, 16)}</td>
+                <td>{r.reviewed ? <span class="badge ok">✓ Revisada</span> : <span class="badge alert">Pendiente</span>}</td>
+                <td><a class="btn sm" href={`/admin/respuesta/${r.id}`}>Abrir</a></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : (
+      <div class="empty-state">No hay alertas {estado === 'pendientes' ? 'pendientes' : ''}.</div>
+    )}
+  </div>
+</Admin>

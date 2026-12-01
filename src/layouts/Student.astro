@@ -1,0 +1,35 @@
+---
+import '../styles/student.css';
+import { env } from '../lib/env';
+import { BRAND, THEMES, type Theme } from '../lib/brand';
+interface Props { title: string; theme?: Theme; level?: string }
+const { title, theme = THEMES.inicio, level = '' } = Astro.props;
+---
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content={BRAND.primary} />
+    <title>{title} · {env.SCHOOL_NAME}</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@600;700&family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body class={level ? `lvl-${level}` : ''}
+        style={`--bg:${theme.from};--accent:${theme.accent};--stripe:${theme.stripe};--brand:${BRAND.primary};--brand-2:${BRAND.secondary};--brand-red:${BRAND.accent}`}>
+    <header class="site-head">
+      <a class="site-brand" href="/">
+        {BRAND.logo ? <img src={BRAND.logo} alt={env.SCHOOL_NAME} /> : <strong>{env.SCHOOL_NAME}</strong>}
+      </a>
+      <nav class="site-nav">
+        <span class="site-title">Encuesta de Ambiente Escolar <b>2026</b></span>
+        <a class="site-admin" href="/admin" title="Equipo de Psicología o administración">Admin</a>
+      </nav>
+    </header>
+    <slot />
+    <footer class="site-foot">{env.SCHOOL_NAME} · Diseño y desarrollo: Cristian Andrés Prieto J. – Jefe de Sistemas y Tecnología · Departamento de Sistemas</footer>
+  </body>
+</html>

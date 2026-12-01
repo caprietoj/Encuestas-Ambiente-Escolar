@@ -1,0 +1,40 @@
+---
+import Student from '../layouts/Student.astro';
+import { SURVEYS } from '../lib/surveys';
+import { faceSVG, starsHTML } from '../lib/faces';
+import { query } from '../lib/db';
+
+let open: Record<string, boolean> = {};
+try {
+  const rows = await query<{ slug: string; is_open: number }>('SELECT slug, is_open FROM survey_settings');
+  open = Object.fromEntries(rows.map((r) => [r.slug, r.is_open === 1]));
+} catch (e) {
+  console.error('[inicio] No se pudo leer survey_settings', e);
+}
+const isOpen = (slug: string) => open[slug] ?? true;
+---
+<Student title="Encuesta de Ambiente Escolar">
+  <main class="home">
+    <section class="home-hero">
+      <span class="eyebrow">Convivencia y bienestar · 2026</span>
+      <h1>¿Cómo te sientes en el colegio?</h1>
+      <p>Tu opinión nos ayuda a construir un mejor ambiente escolar. Elige la encuesta de tu nivel y responde con sinceridad; tus respuestas son confidenciales.</p>
+    </section>
+
+    <section class="cards">
+      {SURVEYS.map((s, n) => (
+        <a class:list={['card', { closed: !isOpen(s.slug) }]} href={`/encuesta/${s.slug}`}
+           style={`--n:${n};--c1:${s.theme.stripe};--c2:${s.theme.accent}`} aria-disabled={!isOpen(s.slug)}>
+          <span class="lvl">Nivel</span>
+          <h2>{s.shortTitle}</h2>
+          <span class="aud">{s.audience}</span>
+          {s.icons === 'faces' && (
+            <div class="deco">{[3, 2, 1].map((m, i) => <div set:html={faceSVG(m, 3, 'float')} style={`--d:${i * .3}s`} />)}</div>
+          )}
+          {s.icons === 'stars' && <div class="deco" set:html={starsHTML(4, 4)} />}
+          <span class="go">{isOpen(s.slug) ? 'Responder encuesta' : 'Cerrada por ahora'}</span>
+        </a>
+      ))}
+    </section>
+  </main>
+</Student>
