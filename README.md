@@ -66,6 +66,13 @@ Para dejarlo siempre encendido en el servidor del colegio puedes usar `pm2` (`np
    - `https://TU-DOMINIO/auth/callback` (producción)
 5. Copia el *ID de cliente* y el *Secreto* en `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` del `.env` y reinicia.
 
+Hay dos formas de dar acceso:
+
+- **En el `.env`** (recomendado para el equipo fijo): `ADMIN_EMAILS` para administradores y `PSICOLOGIA_EMAILS` para el equipo de Psicología, separados por comas. Se aplican sin reiniciar.
+- **Desde el panel**, en *Usuarios y accesos* → *Agregar persona*.
+
+En *Usuarios y accesos* aparecen todas las personas con acceso. Las que vienen del `.env` llevan la marca **.env**, y quienes aún no han entrado nunca aparecen como **Pendiente**.
+
 El primer ingreso lo hace el correo que pusiste en `ADMIN_EMAILS`. Luego, desde **Usuarios y accesos**, agregas a las personas de Psicología; ellas entran con "Ingresar con Google". Una cuenta que no esté en la lista no puede entrar.
 
 ## Colores institucionales y logo

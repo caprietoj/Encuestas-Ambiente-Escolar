@@ -19,9 +19,15 @@ const conn = await mysql.createConnection({
 });
 await conn.query(sql);
 
-const admins = (process.env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+const admins = (process.env.ADMIN_EMAILS || '').split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
 for (const email of admins) {
   await conn.query(`INSERT INTO \`${dbName}\`.users (email, role) VALUES (?, 'admin') ON DUPLICATE KEY UPDATE role='admin', active=1`, [email]);
 }
+const psico = (process.env.PSICOLOGIA_EMAILS || '').split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter((e) => e && !admins.includes(e));
+for (const email of psico) {
+  await conn.query(`INSERT INTO \`${dbName}\`.users (email, role) VALUES (?, 'psicologia') ON DUPLICATE KEY UPDATE role='psicologia', active=1`, [email]);
+}
 await conn.end();
-console.log(`✔ Base de datos "${dbName}" lista.${admins.length ? ' Administradores: ' + admins.join(', ') : ''}`);
+console.log(`✔ Base de datos "${dbName}" lista.`);
+if (admins.length) console.log('  Administradores: ' + admins.join(', '));
+if (psico.length) console.log('  Psicología: ' + psico.join(', '));

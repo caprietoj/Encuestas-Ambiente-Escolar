@@ -39,6 +39,8 @@ function fileVars() {
 /** Valor de una variable: primero el .env, luego las variables del sistema */
 const get = (k: string, def = '') => (fileVars()[k] ?? process.env[k] ?? def).trim();
 
+const list = (k: string) => get(k).split(/[,;\s]+/).map((e) => e.trim().toLowerCase()).filter(Boolean);
+
 export const env = {
   get DB_HOST() { return get('DB_HOST', '127.0.0.1'); },
   get DB_PORT() { return Number(get('DB_PORT', '3306')); },
@@ -48,7 +50,8 @@ export const env = {
   get SITE_URL() { return get('SITE_URL', 'http://localhost:4321').replace(/\/+$/, ''); },
   get GOOGLE_CLIENT_ID() { return get('GOOGLE_CLIENT_ID'); },
   get GOOGLE_CLIENT_SECRET() { return get('GOOGLE_CLIENT_SECRET'); },
-  get ADMIN_EMAILS() { return get('ADMIN_EMAILS').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean); },
+  get ADMIN_EMAILS() { return list('ADMIN_EMAILS'); },
+  get PSICOLOGIA_EMAILS() { return list('PSICOLOGIA_EMAILS').filter((e) => !list('ADMIN_EMAILS').includes(e)); },
   get ALLOWED_DOMAIN() { return get('ALLOWED_DOMAIN').toLowerCase().replace(/^@/, ''); },
   get SCHOOL_NAME() { return get('SCHOOL_NAME', 'Nuestro Colegio'); },
   /** Ruta del .env que se está usando (para diagnóstico) */

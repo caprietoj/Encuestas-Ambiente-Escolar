@@ -5,17 +5,24 @@ import { env } from '../../lib/env';
 import { googleConfigured, redirectUri } from '../../lib/auth';
 
 const me = Astro.locals.user!;
-const users = await query<any>('SELECT id, email, name, role, active, last_login, created_at FROM users ORDER BY role, email');
+const dbUsers = await query<any>('SELECT id, email, name, role, active, last_login, created_at FROM users ORDER BY role, email');
+// Correos del .env que aún no han ingresado nunca (todavía no están en la base de datos)
+const envRole = (email: string) => (env.ADMIN_EMAILS.includes(email) ? 'admin' : env.PSICOLOGIA_EMAILS.includes(email) ? 'psicologia' : null);
+const pending = [...env.ADMIN_EMAILS, ...env.PSICOLOGIA_EMAILS]
+  .filter((e) => !dbUsers.some((u) => u.email === e))
+  .map((email) => ({ id: 0, email, name: null, role: envRole(email), active: 1, last_login: null, pending: true }));
+const users = [...dbUsers.map((u) => ({ ...u, role: envRole(u.email) ?? u.role })), ...pending]
+  .sort((a, b) => (a.role === b.role ? a.email.localeCompare(b.email) : a.role === 'admin' ? -1 : 1));
 const msg = Astro.url.searchParams.get('msg');
 const err = Astro.url.searchParams.get('err');
 const msgs: Record<string, string> = { agregado: 'Usuario agregado. Ya puede ingresar con su cuenta de Google.', actualizado: 'Usuario actualizado.', eliminado: 'Usuario eliminado.' };
-const errs: Record<string, string> = { correo: 'Escribe un correo válido.', dominio: `El correo debe ser @${env.ALLOWED_DOMAIN}.`, propio: 'No puedes quitarte tu propio acceso de administrador.', env: 'Este administrador está definido en ADMIN_EMAILS del archivo .env; edítalo allí.' };
+const errs: Record<string, string> = { correo: 'Escribe un correo válido.', dominio: `El correo debe ser @${env.ALLOWED_DOMAIN}.`, propio: 'No puedes quitarte tu propio acceso de administrador.', env: 'Este usuario está definido en el archivo .env (ADMIN_EMAILS o PSICOLOGIA_EMAILS); cámbialo allí.' };
 ---
 <Admin title="Usuarios y accesos" active="usuarios">
   <div class="head">
     <div>
       <h1>Usuarios y accesos</h1>
-      <p>Las personas de esta lista pueden entrar al panel con su cuenta de Google.</p>
+      <p>Las personas de esta lista pueden entrar al panel con su cuenta de Google. Las marcadas <strong>.env</strong> vienen del archivo de configuración.</p>
     </div>
   </div>
   {msg && <div class="flash">{msgs[msg]}</div>}
@@ -30,7 +37,7 @@ const errs: Record<string, string> = { correo: 'Escribe un correo válido.', dom
           <thead><tr><th>Correo</th><th>Rol</th><th>Estado</th><th>Último ingreso</th><th></th></tr></thead>
           <tbody>
             {users.map((u) => {
-              const fromEnv = env.ADMIN_EMAILS.includes(u.email);
+              const fromEnv = !!envRole(u.email);
               return (
                 <tr>
                   <td><strong>{u.email}</strong>{u.name && <div style="color:var(--ink-2);font-size:.85rem">{u.name}</div>}</td>
@@ -50,7 +57,7 @@ const errs: Record<string, string> = { correo: 'Escribe un correo válido.', dom
                       <label class="toggle"><input type="checkbox" name="active" value="1" checked={!!u.active} disabled={fromEnv || u.id === me.id} onchange="this.form.submit()" />{u.active ? 'Activo' : 'Inactivo'}</label>
                     </form>
                   </td>
-                  <td style="white-space:nowrap">{u.last_login ? String(u.last_login).slice(0, 16) : <span style="color:var(--ink-2)">Nunca</span>}</td>
+                  <td style="white-space:nowrap">{u.last_login ? String(u.last_login).slice(0, 16) : <span class="badge" title="Tiene acceso, pero todavía no ha entrado con Google">Pendiente</span>}</td>
                   <td>
                     {fromEnv ? <span class="badge admin">.env</span> : u.id !== me.id && (
                       <form method="post" action="/api/admin/usuarios" onsubmit="return confirm('¿Quitar el acceso a este usuario?')">

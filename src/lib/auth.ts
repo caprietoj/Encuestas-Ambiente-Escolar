@@ -96,13 +96,20 @@ export async function exchangeCode(code: string, verifier: string) {
 /** Busca (o crea, si es un ADMIN_EMAILS) al usuario autorizado para este correo */
 export async function authorizeEmail(profile: { email: string; name?: string; picture?: string; hd?: string }) {
   const email = profile.email.toLowerCase();
-  if (env.ALLOWED_DOMAIN && !email.endsWith('@' + env.ALLOWED_DOMAIN) && !env.ADMIN_EMAILS.includes(email)) {
+  const fromEnv = env.ADMIN_EMAILS.includes(email) || env.PSICOLOGIA_EMAILS.includes(email);
+  if (env.ALLOWED_DOMAIN && !email.endsWith('@' + env.ALLOWED_DOMAIN) && !fromEnv) {
     return { error: 'dominio' as const };
   }
   if (env.ADMIN_EMAILS.includes(email)) {
     await query(
       `INSERT INTO users (email, name, picture, role) VALUES (?, ?, ?, 'admin')
        ON DUPLICATE KEY UPDATE role='admin', active=1`,
+      [email, profile.name ?? null, profile.picture ?? null],
+    );
+  } else if (env.PSICOLOGIA_EMAILS.includes(email)) {
+    await query(
+      `INSERT INTO users (email, name, picture, role) VALUES (?, ?, ?, 'psicologia')
+       ON DUPLICATE KEY UPDATE role='psicologia', active=1`,
       [email, profile.name ?? null, profile.picture ?? null],
     );
   }

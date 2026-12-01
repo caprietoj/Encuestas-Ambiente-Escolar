@@ -26,7 +26,7 @@ export const POST: APIRoute = async ({ request, locals, redirect }) => {
   const id = Number(f.get('id'));
   const target = await one<{ id: number; email: string }>('SELECT id, email FROM users WHERE id = ?', [id]);
   if (!target) return back('');
-  if (env.ADMIN_EMAILS.includes(target.email)) return back('err=env');
+  if (env.ADMIN_EMAILS.includes(target.email) || env.PSICOLOGIA_EMAILS.includes(target.email)) return back('err=env');
   if (target.id === me.id) return back('err=propio');
 
   if (action === 'update') {
