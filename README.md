@@ -77,7 +77,7 @@ El primer ingreso lo hace el correo que pusiste en `ADMIN_EMAILS`. Luego, desde 
 
 ## Colores institucionales y logo
 
-Ya están aplicados los de **The Victoria School** (tomados de thevictoriaschool.edu.co): azul marino `#233E6C`, azul `#1461B9`, rojo `#CB211A`, dorado `#E2C669` y crema `#F5EBCB`, con las tipografías del sitio (Quicksand y Open Sans). Todo está en **`src/lib/brand.ts`**.
+Ya están aplicados los de **The Victoria School** (tomados de thevictoriaschool.edu.co): azul marino `#233E6C`, azul `#1461B9` y rojo `#CB211A`, con las tipografías del sitio (Quicksand y Open Sans). Todo está en **`src/lib/brand.ts`**.
 
 El logo se carga desde la web del colegio. Para no depender de ese enlace, descarga el logo, guárdalo como `public/logo.png` y en `brand.ts` cambia `logo` por `'/logo.png'`. Los gráficos del panel también usan la paleta del colegio (azul marino = favorable, rojo = zona de atención). Solo las caritas de Pre-escolar conservan verde, amarillo y rojo, como en el documento original.
 

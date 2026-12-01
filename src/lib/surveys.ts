@@ -161,7 +161,7 @@ export const SURVEYS: Survey[] = [
     audience: 'Grados 5 a 11',
     intro: INTRO.map((t) => t.replace('ninguna pregunta', 'ningún ítem')),
     courseLabel: 'Grado',
-    courses: ['5', '6', '7A', '7B', '8A', '8B', '9A', '9B', '10A', '10B', '11'],
+    courses: ['5', '6', '7A', '7B', '8A', '8B', '9A', '9B', '10A', '10B', '11A', '11B'],
     scale: ACUERDO,
     icons: 'none',
     theme: THEMES.bachillerato,
